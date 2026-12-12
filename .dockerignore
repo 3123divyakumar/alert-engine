@@ -1,0 +1,11 @@
+.git
+.github
+**/.env*
+ai-transcripts
+bin
+data
+**/*.db
+**/*.exe
+**/*.test
+**/*.out
+**/node_modules

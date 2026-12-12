@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -68,6 +69,16 @@ func User(c *gin.Context) (string, error) {
 		return "", Invalid("user_id: must be 1 to %d bytes long", limit)
 	}
 	return user, nil
+}
+
+// Body reads a request's body, up to a size no honest request reaches.
+func Body(c *gin.Context) ([]byte, error) {
+	const limit = 1 << 20
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
+	if err != nil {
+		return nil, Invalid("body: cannot be read: %s", err)
+	}
+	return body, nil
 }
 
 // NewRouter builds the router with its middleware, outermost first.

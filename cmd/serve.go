@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/3123divyakumar/alert-engine/app/alert"
+	"github.com/3123divyakumar/alert-engine/app/daily"
 	"github.com/3123divyakumar/alert-engine/app/engine"
 	"github.com/3123divyakumar/alert-engine/app/eval"
 	"github.com/3123divyakumar/alert-engine/app/live"
@@ -84,9 +85,16 @@ func serve(ctx context.Context, s settings, log *slog.Logger) (err error) {
 	provider := twelvedata.Config{Key: s.key, RESTURL: s.restURL, WebSocketURL: s.feedURL}
 	client := twelvedata.NewClient(provider, log)
 	prices := live.NewWorker(ctx, provider, client, alertEngine, log)
+	saved, err := rules.All()
+	if err != nil {
+		return err
+	}
+	dailyData := daily.NewData(client)
+	dailyRules := daily.NewWorker(dailyData, alertEngine, saved, log)
 
 	router := web.NewRouter(log)
-	rule.NewController(rule.NewService(rules, alertEngine, func(*rule.Rule) {}), log).Register(router)
+	rule.NewController(rule.NewService(rules, alertEngine, dailyRules.Add), log).Register(router)
+	daily.NewController(daily.NewService(dailyData), rules, log).Register(router)
 	alert.NewController(alerts, log).Register(router)
 	eval.NewController(alertEngine, log).Register(router)
 
@@ -102,6 +110,7 @@ func serve(ctx context.Context, s settings, log *slog.Logger) (err error) {
 	go func() { failed <- server.Serve(listener) }()
 	if s.key != "" {
 		go prices.Run(ctx)
+		go dailyRules.Run(ctx)
 	}
 	select {
 	case err = <-failed:

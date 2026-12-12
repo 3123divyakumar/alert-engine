@@ -38,9 +38,7 @@ func (e *Engine) add(r *rule.Rule, states map[string]watchState) {
 	operands := rule.Operands(r.Tree)
 	for number, name := range r.Symbols {
 		w := &watch{rule: r, symbol: name, number: number, state: states[name]}
-		place := func(o rule.Operand) int { // daily rules bring their own values, in the order of their operands
-			return slices.IndexFunc(operands, func(other rule.Operand) bool { return other.Key() == o.Key() })
-		}
+		place := rule.InOrder(operands) // daily rules bring their own values
 		if r.Kind == rule.Live {
 			s := e.symbolFor(name)
 			place = s.place

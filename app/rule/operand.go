@@ -47,18 +47,19 @@ type DailyData interface {
 	Facts(ctx context.Context, endpoint string, symbols []string) map[string]Facts
 }
 
-// Column is what a daily operand is worth on one symbol: a value for each candle date, or one for all of them. A date without a
-// value has none. Err means "not known now", which is never the same as false: it must be read again.
+// Column is what a daily operand is worth on one symbol: a value for each candle date, or one for all of them. Err means "not
+// known now", which is never the same as false: it must be read again.
 type Column struct {
-	ByDate map[string]float64 // by date, such as "2026-12-11"
-	Always Value
+	Dates  []string // such as "2026-12-11", oldest first
+	Values []Value  // one for each date
+	Always Value    // for every other date
 	Err    error
 }
 
 // At is the value on one date.
 func (c Column) At(date string) Value {
-	if v, ok := c.ByDate[date]; ok {
-		return Known(v)
+	if place, ok := slices.BinarySearch(c.Dates, date); ok {
+		return c.Values[place]
 	}
 	return c.Always
 }

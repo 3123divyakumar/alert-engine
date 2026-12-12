@@ -2,6 +2,7 @@ package rule
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/3123divyakumar/alert-engine/app/market"
@@ -33,6 +34,13 @@ func Operands(c Condition) []Operand {
 		list = append(list, o)
 	})
 	return list
+}
+
+// InOrder is the place of an operand in a list, for conditions whose frames follow that list.
+func InOrder[O Operand](operands []O) func(Operand) int {
+	return func(wanted Operand) int {
+		return slices.IndexFunc(operands, func(o O) bool { return o.Key() == wanted.Key() })
+	}
 }
 
 // DailyOperands lists what a condition reads on daily candles. A condition with an operand that moves during the day cannot be

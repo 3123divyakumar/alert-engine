@@ -242,14 +242,20 @@ type Moment struct {
 	Now    rule.Frame
 }
 
-// Advance checks a daily rule on new candles, oldest first. Candles it has already seen are skipped.
-func (e *Engine) Advance(ctx context.Context, ruleID, symbol string, moments []Moment) error {
+// Advance checks a daily rule on the latest candles of its symbols, oldest first. Candles it has already seen are skipped. A new
+// rule begins on the latest one: what came before is for a backtest.
+func (e *Engine) Advance(ctx context.Context, ruleID string, moments map[string][]Moment) error {
 	return e.send(ctx, time.Time{}, func() error {
-		for _, w := range e.watches[ruleID] { // none when the rule was deleted in the meantime
-			if w.symbol != symbol {
-				continue
+		watches := e.watches[ruleID]
+		if len(watches) == 0 {
+			return rule.ErrNotFound
+		}
+		for _, w := range watches {
+			given := moments[w.symbol]
+			if !w.state.Seen && len(given) > 0 {
+				given = given[len(given)-1:]
 			}
-			for _, m := range moments {
+			for _, m := range given {
 				if m.At.After(w.state.Last) {
 					w.state.Last = m.At
 					e.changes.watches[w] = true

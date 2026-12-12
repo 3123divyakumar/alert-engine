@@ -3,7 +3,6 @@ package rule
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -51,10 +50,9 @@ func (c *Controller) create(ctx *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	const limit = 1 << 20
-	body, err := io.ReadAll(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, limit))
+	body, err := web.Body(ctx)
 	if err != nil {
-		return web.Invalid("body: cannot be read: %s", err)
+		return err
 	}
 	r, err := c.service.Create(ctx.Request.Context(), user, body)
 	var invalid *InvalidError
