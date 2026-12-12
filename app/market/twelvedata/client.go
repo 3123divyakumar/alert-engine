@@ -28,7 +28,8 @@ type Client struct {
 	cfg    Config
 	log    *slog.Logger
 	http   *http.Client
-	budget budget
+	budget *budget
+	line   *line
 
 	mu          sync.Mutex
 	collecting  map[queryKey]*batch
@@ -45,13 +46,24 @@ func NewClient(cfg Config, log *slog.Logger) *Client {
 	if log == nil {
 		log = slog.Default()
 	}
+	credits := newBudget(cfg.CreditsPerMinute)
 	return &Client{
 		cfg: cfg, log: log,
 		http: &http.Client{
 			Timeout:       20 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		budget:      budget{now: time.Now, stats: Credits{Limit: cfg.CreditsPerMinute}},
+		budget:      credits,
+		line:        &credits.urgent,
+		collecting:  make(map[queryKey]*batch),
+		outstanding: make(map[seriesKey]*request),
+	}
+}
+
+// Patient is a client for work that can wait. It shares the credits, but c always goes first.
+func (c *Client) Patient() *Client {
+	return &Client{
+		cfg: c.cfg, log: c.log, http: c.http, budget: c.budget, line: &c.budget.patient,
 		collecting:  make(map[queryKey]*batch),
 		outstanding: make(map[seriesKey]*request),
 	}
@@ -65,7 +77,7 @@ func (c *Client) Object(ctx context.Context, endpoint string, query url.Values) 
 func (c *Client) fetch(ctx context.Context, endpoint string, query url.Values, multi bool) (map[string]any, error) {
 	target := strings.TrimRight(c.cfg.RESTURL, "/") + "/" + strings.TrimLeft(endpoint, "/") + "?" + query.Encode()
 	for failures := 0; ; {
-		minute, err := c.budget.acquire(ctx)
+		minute, err := c.budget.acquire(ctx, c.line)
 		if err != nil {
 			return nil, err
 		}

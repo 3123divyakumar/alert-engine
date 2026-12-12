@@ -89,7 +89,7 @@ func serve(ctx context.Context, s settings, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	dailyData := daily.NewData(client)
+	dailyData := daily.NewData(client.Patient())
 	dailyRules := daily.NewWorker(dailyData, alertEngine, saved, log)
 
 	router := web.NewRouter(log)

@@ -103,15 +103,19 @@ func (w *Worker) check(ctx context.Context, rules []*rule.Rule) {
 	all.Wait()
 }
 
-// load reads everything the rules need before the first one is checked: each operand once, for all symbols of all rules, so that
-// the calls to the provider are full.
+// load reads everything the rules need before the first one is checked: the candles and then each operand once, for all symbols of
+// all rules, so that the calls to the provider are full.
 func (w *Worker) load(ctx context.Context, rules []*rule.Rule) {
+	everything := make(map[string]bool)
 	operands := make(map[string]rule.DailyOperand)
 	symbols := make(map[string]map[string]bool) // by operand
 	for _, r := range rules {
 		reads, err := rule.DailyOperands(r.Tree)
 		if err != nil {
 			continue // advance reports it
+		}
+		for _, symbol := range r.Symbols {
+			everything[symbol] = true
 		}
 		for _, operand := range reads {
 			key := operand.Key()
@@ -123,9 +127,11 @@ func (w *Worker) load(ctx context.Context, rules []*rule.Rule) {
 			}
 		}
 	}
+	data := w.data.window(catchUp + 1)
+	data.candles(ctx, slices.Sorted(maps.Keys(everything)))
 	var all sync.WaitGroup
 	for key, operand := range operands {
-		all.Go(func() { operand.Load(ctx, w.data.window(catchUp+1), slices.Sorted(maps.Keys(symbols[key]))) })
+		all.Go(func() { operand.Load(ctx, data, slices.Sorted(maps.Keys(symbols[key]))) })
 	}
 	all.Wait()
 }

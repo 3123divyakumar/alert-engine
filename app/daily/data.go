@@ -53,7 +53,11 @@ type series struct {
 const (
 	missingFor = time.Hour        // how long we believe that the provider has nothing for a symbol
 	failedFor  = 10 * time.Second // how long everybody shares one failure, so an outage does not eat the credits
-	atOnce     = 960              // symbols asked for together: as many calls as the provider takes side by side
+	longRows   = 400              // longer series than this are big and rarely asked for twice,
+	longFor    = time.Minute      // so they are not kept for long
+
+	symbolsAtOnce = 960 // asked for together: as many calls as the client makes side by side
+	rowsAtOnce    = 100_000
 )
 
 // read gives the latest rows of a daily series for each symbol. Only what is not here yet is asked for.
@@ -77,7 +81,7 @@ func (d *Data) read(ctx context.Context, endpoint string, params indicator.Param
 		}
 	}
 	d.mu.Unlock()
-	for part := range slices.Chunk(missing, atOnce) {
+	for part := range slices.Chunk(missing, max(1, min(symbolsAtOnce, rowsAtOnce/rows))) {
 		replies := d.provider.Series(ctx, endpoint, query, part)
 		read := make(map[string]*series, len(part))
 		var dates []string
@@ -108,6 +112,9 @@ func digest(reply twelvedata.Series, rows int, now time.Time, dates []string) *s
 		return &series{until: now.Add(failedFor), err: err}
 	}
 	s := &series{kind: reply.Type, until: days.fresh(now), lines: make(map[string][]rule.Value)}
+	if rows > longRows && s.until.After(now.Add(longFor)) {
+		s.until = now.Add(longFor)
+	}
 	closed := slices.DeleteFunc(slices.Clone(reply.Rows), func(row twelvedata.Row) bool { return !days.closed(row.Time, now) })
 	slices.Reverse(closed)
 	for _, row := range closed {

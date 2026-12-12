@@ -5,12 +5,14 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	batchSize  = 120
+	batchSize  = 120    // symbols the provider takes in one call
+	batchRows  = 36_000 // rows we take in one reply: a small host must be able to hold it
 	collectFor = 40 * time.Millisecond
 )
 
@@ -32,6 +34,7 @@ type batch struct {
 	key     queryKey
 	query   url.Values
 	entries map[string]*request
+	size    int // symbols that fit
 	waiters int
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -62,7 +65,7 @@ func (c *Client) Series(ctx context.Context, endpoint string, query url.Values, 
 			r = &request{batch: b, done: make(chan struct{})}
 			b.entries[symbol] = r
 			c.outstanding[k] = r
-			if len(b.entries) == batchSize {
+			if len(b.entries) == b.size {
 				c.dispatch(b)
 			}
 		}
@@ -94,7 +97,10 @@ func (c *Client) collect(key queryKey, params url.Values) *batch {
 	ctx, cancel := context.WithCancel(context.Background())
 	b := &batch{
 		key: key, query: make(url.Values, len(params)+1),
-		ctx: ctx, cancel: cancel, entries: make(map[string]*request),
+		ctx: ctx, cancel: cancel, entries: make(map[string]*request), size: batchSize,
+	}
+	if rows, err := strconv.Atoi(params.Get("outputsize")); err == nil && rows > 0 {
+		b.size = max(1, min(batchSize, batchRows/rows))
 	}
 	for k, values := range params {
 		b.query[k] = slices.Clone(values)

@@ -205,7 +205,7 @@ func fakeMinute(c *Client) func() {
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	c.budget.now = func() time.Time { return now }
 	return func() {
-		b := &c.budget
+		b := c.budget
 		b.mu.Lock()
 		now = now.Truncate(time.Minute).Add(61 * time.Second)
 		b.wake()
@@ -358,5 +358,52 @@ func TestLastSeriesCallerLeaves(t *testing.T) {
 	advance()
 	if err := ask(t.Context()); err != nil || c.Credits().Total != 2 {
 		t.Fatal(err, c.Credits())
+	}
+}
+
+func TestPatientWorkLeavesRoomForLiveHistory(t *testing.T) {
+	c := restServer(t, 12, func(w http.ResponseWriter, r *http.Request) { reply(t, w, map[string]bool{"ok": true}) })
+	advance := fakeMinute(c)
+	patient := c.Patient()
+	done := make(chan error, 20)
+	for range 15 {
+		go func() { _, err := patient.Object(t.Context(), "earnings", nil); done <- err }()
+	}
+	eventually(t, func() bool { return c.Credits().Used == 10 && c.Credits().Waiting == 5 }) // it leaves a sixth of the minute
+	for range 2 {
+		if _, err := c.Object(t.Context(), "time_series", nil); err != nil { // does not stand behind the five
+			t.Fatal(err)
+		}
+	}
+	if got := c.Credits(); got.Used != 12 || got.Waiting != 5 {
+		t.Fatalf("%+v, want the whole minute used and the patient ones still waiting", got)
+	}
+	advance()
+	for range 15 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestLongRepliesHoldFewerSymbols(t *testing.T) {
+	var largest atomic.Int32
+	c := restServer(t, 0, func(w http.ResponseWriter, r *http.Request) {
+		symbols := strings.Split(r.URL.Query().Get("symbol"), ",")
+		largest.Store(max(largest.Load(), int32(len(symbols))))
+		seriesReply(t, w, symbols)
+	})
+	symbols := make([]string, 30)
+	for i := range symbols {
+		symbols[i] = fmt.Sprintf("S%d", i)
+	}
+	for rows, want := range map[string]int32{"5000": 7, "300": 30} {
+		largest.Store(0)
+		if got := c.Series(t.Context(), "time_series", url.Values{"outputsize": {rows}}, symbols); len(got) != len(symbols) {
+			t.Fatalf("got %d series", len(got))
+		}
+		if largest.Load() != want {
+			t.Errorf("%s rows: up to %d symbols in one call, want %d", rows, largest.Load(), want)
+		}
 	}
 }

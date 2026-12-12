@@ -9,8 +9,12 @@ import (
 	"github.com/3123divyakumar/alert-engine/app/rule"
 )
 
-// MaxDays is the longest backtest: the provider gives at most 5,000 candles in one reply.
-const MaxDays = 4990
+const (
+	// MaxDays is the longest backtest: the provider gives at most 5,000 candles in one reply.
+	MaxDays = 4990
+	// maxCandles is how many one backtest may read. They are all in memory for a moment, beside the live engine.
+	maxCandles = 400_000
+)
 
 // Firing is one time a condition would have fired.
 type Firing struct {
@@ -50,6 +54,10 @@ func (s *Service) Backtest(ctx context.Context, r *rule.Rule, days int) (Backtes
 	operands, err := rule.DailyOperands(r.Tree)
 	if err != nil {
 		return result, err
+	}
+	if days*len(r.Symbols) > maxCandles {
+		return result, &rule.InvalidError{Path: "days", Reason: fmt.Sprintf("%d days of %d symbols is too much for one backtest; use at most %d days",
+			days, len(r.Symbols), maxCandles/len(r.Symbols))}
 	}
 	check := r.Tree.Bind(rule.InOrder(operands))
 	known := s.data.steps(ctx, operands, r.Symbols, days+1)
