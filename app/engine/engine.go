@@ -49,6 +49,7 @@ type Engine struct {
 
 	watches  map[string][]*watch // by rule id
 	symbols  map[string]*symbol
+	added    uint64                 // numbers rules in the order they were made
 	wanted   int                    // numbers symbols in the order they were first wanted
 	restored map[string]savedSymbol // only while starting
 	changes  *changes
@@ -178,6 +179,8 @@ func (e *Engine) tell(received time.Time, do func()) {
 // Add starts a rule. It returns once the rule is saved.
 func (e *Engine) Add(ctx context.Context, r *rule.Rule) error {
 	return e.send(ctx, time.Time{}, func() error {
+		e.added++
+		r.Number = e.added
 		e.add(r, nil)
 		e.changes.rules[r.ID] = r
 		return nil

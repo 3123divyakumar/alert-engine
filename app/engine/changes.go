@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"go.etcd.io/bbolt"
 
@@ -126,6 +128,8 @@ func (e *Engine) restore() error {
 	if err != nil {
 		return fmt.Errorf("restore rules: %w", err)
 	}
+	// In the order they were made, so that rules which fire on the same tick keep their order.
+	slices.SortStableFunc(rules, func(a, b *rule.Rule) int { return cmp.Compare(a.Number, b.Number) })
 	e.restored = symbols
 	for name := range symbols {
 		if market.IsEval(name) { // it keeps its place in time even without rules
@@ -134,6 +138,7 @@ func (e *Engine) restore() error {
 	}
 	for _, r := range rules {
 		e.add(r, states[r.ID])
+		e.added = max(e.added, r.Number)
 	}
 	e.restored = nil
 	e.log.Info("restored", "rules", len(rules), "symbols", len(e.symbols))

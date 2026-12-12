@@ -64,7 +64,6 @@ func addRandomRules(t *testing.T, symbols []string, runs ...*bench) {
 }
 
 func TestRestartPreservesOrderOfSimultaneousAlerts(t *testing.T) {
-	t.Skip("BUG: after restart, rules firing on the same tick can change from insertion order to rule ID order")
 	templates, b := newBench(t), newBench(t)
 	// Reproduce two rules whose IDs sort in the opposite order to their creation.
 	for i, id := range []string{"r_0000000000000002", "r_0000000000000001"} {

@@ -105,7 +105,6 @@ func TestLiveCloseWinsWhileHistoryIsInFlight(t *testing.T) {
 }
 
 func TestHistoryDelayedAcrossTwoCloses(t *testing.T) {
-	t.Skip("BUG: history arriving after two closes loses live candles and gives SMA 40 instead of 50")
 	b := newBench(t)
 	r := b.add("AAPL", compare(indicatorOperand("sma", "1min"), "gt", `{"value":0}`))
 	req := takeHistory(t, b, "1min")

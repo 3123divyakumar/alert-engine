@@ -13,9 +13,9 @@ import (
 // series builds the candles of one interval from ticks and gives each closed one to the indicators on it.
 type series struct {
 	interval market.Interval
-	offset   time.Duration  // where candles start within the interval: 30 minutes for hourly candles of US stocks
-	open     *market.Candle // the candle being built; nil before the first tick
-	closed   market.Candle  // the latest one that a tick has closed
+	offset   time.Duration   // where candles start within the interval: 30 minutes for hourly candles of US stocks
+	open     *market.Candle  // the candle being built; nil before the first tick
+	closed   []market.Candle // the latest one that a tick has closed; while an indicator waits for history, all since then
 	studies  []*study
 	keep     bool // closed candles are saved, because nobody else has them
 	number   int  // of the latest history request
@@ -56,7 +56,7 @@ func (s *series) add(t market.Tick) (closed market.Candle, ok bool) {
 		s.open = &candle
 	case start.After(s.open.Start):
 		closed, ok = *s.open, true
-		s.closed = closed
+		s.remember(closed)
 		for _, study := range s.studies {
 			if study.calc != nil {
 				study.calc.Add(closed)
@@ -68,6 +68,16 @@ func (s *series) add(t market.Tick) (closed market.Candle, ok bool) {
 		s.open.Add(t.Price)
 	}
 	return closed, ok
+}
+
+// remember keeps what history may miss, because it was read before these candles ended.
+func (s *series) remember(closed market.Candle) {
+	const enough = 300 // history that comes later than this many candles has the older ones itself
+	waits := slices.ContainsFunc(s.studies, func(study *study) bool { return study.calc == nil })
+	if !waits || len(s.closed) == enough {
+		s.closed = s.closed[:0]
+	}
+	s.closed = append(s.closed, closed)
 }
 
 func (s *series) startOf(t time.Time) time.Time {
@@ -117,7 +127,7 @@ func (s *series) request(symbol string) HistoryRequest {
 
 // restart forgets the candles and makes every indicator wait. It returns how many wait.
 func (s *series) restart() int {
-	s.open, s.closed = nil, market.Candle{}
+	s.open, s.closed = nil, nil
 	for _, study := range s.studies {
 		study.calc = nil
 	}
@@ -128,27 +138,12 @@ func (s *series) restart() int {
 // the symbol's latest tick. It returns how many indicators were waiting.
 func (s *series) warm(history []market.Candle, last time.Time) int {
 	if n := len(history); n > 0 {
-		newest := history[n-1]
-		s.offset = newest.Start.Sub(newest.Start.Truncate(s.interval.Length()))
+		s.align(history[n-1].Start, last)
 		if s.open == nil {
-			s.open = &newest // the next tick continues it or closes it
-		} else {
-			s.open.Start = s.startOf(last) // the offset was not known when it began
+			s.open = &history[n-1] // the next tick continues it or closes it
 		}
 	}
-	closed := make([]market.Candle, 0, len(history))
-	for _, candle := range history {
-		switch {
-		case candle.Start.Before(s.open.Start):
-			if candle.Start.Equal(s.closed.Start) {
-				candle.Close = s.closed.Close // history read a moment before the end of this candle misses its last ticks
-			}
-			closed = append(closed, candle)
-		case candle.Start.Equal(s.open.Start): // the part of the open candle from before our first tick
-			s.open.Open = candle.Open
-			s.open.High, s.open.Low = max(s.open.High, candle.High), min(s.open.Low, candle.Low)
-		}
-	}
+	closed := s.join(history)
 	waiting := 0
 	for _, study := range s.studies {
 		if study.calc == nil {
@@ -157,4 +152,41 @@ func (s *series) warm(history []market.Candle, last time.Time) int {
 		}
 	}
 	return waiting
+}
+
+// align takes over where the provider's candles start within the interval. Candles that ticks have closed before that was known
+// ended at the wrong moment, so they are dropped.
+func (s *series) align(start, last time.Time) {
+	offset := start.Sub(start.Truncate(s.interval.Length()))
+	if offset == s.offset {
+		return
+	}
+	s.offset, s.closed = offset, nil
+	if s.open != nil {
+		s.open.Start = s.startOf(last)
+	}
+}
+
+// join gives all closed candles, oldest first: those of history, and those that ticks have closed since it was read.
+func (s *series) join(history []market.Candle) []market.Candle {
+	closed := make([]market.Candle, 0, len(history)+len(s.closed))
+	live := s.closed
+	for _, candle := range history {
+		for len(live) > 0 && live[0].Start.Before(candle.Start) {
+			live = live[1:] // history has it, or had no trade in it
+		}
+		switch {
+		case candle.Start.Equal(s.open.Start): // its part from before our first tick
+			s.open.Open = candle.Open
+			s.open.High, s.open.Low = max(s.open.High, candle.High), min(s.open.Low, candle.Low)
+		case candle.Start.Before(s.open.Start):
+			if len(live) > 0 && live[0].Start.Equal(candle.Start) { // history may miss its last ticks
+				candle.Close = live[0].Close
+				candle.High, candle.Low = max(candle.High, live[0].High), min(candle.Low, live[0].Low)
+				live = live[1:]
+			}
+			closed = append(closed, candle)
+		}
+	}
+	return append(closed, live...)
 }

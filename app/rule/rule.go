@@ -31,6 +31,7 @@ type Rule struct {
 	Symbols   []string        `json:"symbols"`
 	Condition json.RawMessage `json:"condition"` // exactly as the trader sent it
 	Created   time.Time       `json:"created_at"`
+	Number    uint64          `json:"number"` // the engine counts rules, because two can be made in the same moment
 
 	Kind Kind      `json:"-"`
 	Tree Condition `json:"-"`
