@@ -1,0 +1,15 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# data and builds
+/data/
+*.db
+/bin/
+*.exe
+*.test
+*.out
+
+# AI chats are sent by the form, never here
+/ai-transcripts/

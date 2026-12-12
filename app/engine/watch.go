@@ -1,0 +1,163 @@
+package engine
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/3123divyakumar/alert-engine/app/alert"
+	"github.com/3123divyakumar/alert-engine/app/market"
+	"github.com/3123divyakumar/alert-engine/app/rule"
+)
+
+// watch is one rule on one symbol.
+type watch struct {
+	rule   *rule.Rule
+	symbol string
+	number int // the symbol's place in the rule, for the ids of alerts
+	check  rule.Check
+	reads  []read
+	state  watchState
+}
+
+// read is where a watch finds the value of one operand.
+type read struct {
+	key   string
+	place int
+}
+
+// watchState is what must survive a restart.
+type watchState struct {
+	rule.Latch
+	Last time.Time `json:"last,omitzero"` // the latest daily candle that was checked
+}
+
+// add starts a rule on each of its symbols, with the states it had before a restart.
+func (e *Engine) add(r *rule.Rule, states map[string]watchState) {
+	operands := rule.Operands(r.Tree)
+	for number, name := range r.Symbols {
+		w := &watch{rule: r, symbol: name, number: number, state: states[name]}
+		place := func(o rule.Operand) int { // daily rules bring their own values, in the order of their operands
+			return slices.IndexFunc(operands, func(other rule.Operand) bool { return other.Key() == o.Key() })
+		}
+		if r.Kind == rule.Live {
+			s := e.symbolFor(name)
+			place = s.place
+			for _, o := range operands {
+				e.changes.history = append(e.changes.history, s.use(o.(rule.LiveOperand), e.candles)...)
+			}
+			s.watches = append(s.watches, w)
+		}
+		w.check = r.Tree.Bind(place)
+		for _, o := range operands {
+			w.reads = append(w.reads, read{key: o.Key(), place: place(o)})
+		}
+		e.watches[r.ID] = append(e.watches[r.ID], w)
+	}
+}
+
+// remove stops a rule on all of its symbols. A live symbol without rules is forgotten and no longer followed. An eval symbol
+// stays, because only the engine knows the time of its last tick and its candles.
+func (e *Engine) remove(watches []*watch) {
+	for _, w := range watches {
+		s := e.symbols[w.symbol]
+		if w.rule.Kind != rule.Live || s == nil {
+			continue
+		}
+		s.watches = slices.DeleteFunc(s.watches, func(other *watch) bool { return other == w })
+		for _, o := range rule.Operands(w.rule.Tree) {
+			s.release(o)
+		}
+		if len(s.watches) == 0 && !market.IsEval(s.name) {
+			delete(e.symbols, s.name)
+			delete(e.changes.symbols, s)
+			e.changes.forgotten[s.name] = true
+			e.changes.follow = true
+		}
+	}
+	e.changes.forget(watches)
+	delete(e.watches, watches[0].rule.ID)
+}
+
+// symbolFor finds a symbol or starts following it.
+func (e *Engine) symbolFor(name string) *symbol {
+	if s := e.symbols[name]; s != nil {
+		return s
+	}
+	e.wanted++
+	s := newSymbol(name, e.wanted)
+	if saved, ok := e.restored[name]; ok {
+		s.restore(saved)
+	}
+	e.symbols[name] = s
+	if !market.IsEval(name) {
+		delete(e.changes.forgotten, name)
+		e.changes.follow = true
+	}
+	return s
+}
+
+// liveSymbols lists the symbols to follow on the live feed, the longest wanted first.
+func (e *Engine) liveSymbols() []string {
+	var live []*symbol
+	for _, s := range e.symbols {
+		if !market.IsEval(s.name) {
+			live = append(live, s)
+		}
+	}
+	slices.SortFunc(live, func(a, b *symbol) int { return a.number - b.number })
+	names := make([]string, len(live))
+	for i, s := range live {
+		names[i] = s.name
+	}
+	return names
+}
+
+// tick moves one symbol one step and checks the rules on it, and only those. Live ticks and eval ticks both come here.
+func (e *Engine) tick(t market.Tick, received time.Time) {
+	s := e.symbols[t.Symbol]
+	if s == nil {
+		if !market.IsEval(t.Symbol) {
+			return // the last rule on it was deleted a moment ago
+		}
+		s = e.symbolFor(t.Symbol)
+	}
+	e.changes.candles = append(e.changes.candles, s.step(t)...)
+	e.changes.symbols[s] = true
+	for _, w := range s.watches {
+		if s.waiting > 0 && !s.ready(w) {
+			continue
+		}
+		before := s.before
+		if !w.state.Seen {
+			before = nil // a new rule has no tick before its first one, so nothing can cross on it
+		}
+		e.advance(w, before, s.now, t.Time, received)
+	}
+}
+
+// advance checks a rule on its newest values. This is the only place where an alert is born, so the rule "once when it turns
+// true, again only after it was false" is written once.
+func (e *Engine) advance(w *watch, before, now rule.Frame, at, received time.Time) {
+	was := w.state.Latch
+	fires := w.state.Step(w.check(before, now))
+	if w.state.Latch != was {
+		e.changes.watches[w] = true
+	}
+	if !fires {
+		return
+	}
+	values := make(map[string]float64, len(w.reads))
+	for _, r := range w.reads {
+		if v := now[r.place]; v.OK {
+			values[r.key] = v.V
+		}
+	}
+	e.changes.alerts = append(e.changes.alerts, alert.Alert{
+		// Made of the rule, the symbol and the number of the firing: the same firing can never have two ids.
+		ID:   fmt.Sprintf("a_%s_%d_%d", strings.TrimPrefix(w.rule.ID, "r_"), w.number, w.state.Fired),
+		User: w.rule.User, RuleID: w.rule.ID, RuleName: w.rule.Name, Symbol: w.symbol,
+		Triggered: at, Detected: e.now().Truncate(time.Microsecond), Received: received.Truncate(time.Microsecond), Values: values,
+	})
+}

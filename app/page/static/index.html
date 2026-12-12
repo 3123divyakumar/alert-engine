@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Market alerts</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M1 16h6L12 4l7 20 5-12h7"/></svg>Market alerts</h1>
+    <span id="feed" role="status">Connecting</span>
+    <a class="jump" href="#fired">Fired <span id="unseen"></span> ↓</a>
+    <button id="trader" hidden title="Change trader"></button>
+    <form id="identity">
+      <label for="user">Your name</label>
+      <input id="user" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="primary" id="start">Start</button>
+      <button type="button" id="cancel" hidden>Cancel</button>
+    </form>
+  </header>
+  <noscript>Turn on JavaScript to use market alerts.</noscript>
+  <main>
+    <section id="maker" aria-labelledby="make-heading">
+      <div class="heading">
+        <h2 id="make-heading">Create a rule</h2>
+        <button id="reset">Reset</button>
+      </div>
+      <form id="draft" novalidate>
+        <div class="sentence">
+          <div class="symbols" data-path="symbols">
+            <span>Tell me when</span>
+            <span id="tokens"></span>
+            <div class="search">
+              <input id="ticker" type="text" role="combobox" aria-label="Add a symbol" aria-autocomplete="list"
+                aria-expanded="false" aria-controls="matches" placeholder="+ Symbol" autocomplete="off" spellcheck="false">
+              <div id="matches" role="listbox" aria-label="Symbols" hidden></div>
+            </div>
+          </div>
+          <div id="condition"></div>
+        </div>
+        <div id="preview" aria-live="polite"></div>
+        <div class="save">
+          <div data-path="name"><input id="name" aria-label="Rule name (optional)" placeholder="Rule name (optional)" autocomplete="off"></div>
+          <button class="primary" id="save">Save rule</button>
+        </div>
+        <div id="problem" role="alert"></div>
+      </form>
+      <h3>Starting points</h3>
+      <div id="starters"></div>
+    </section>
+    <section id="watching" aria-labelledby="watch-heading">
+      <div class="heading">
+        <h2 id="watch-heading" tabindex="-1">Watching <span class="count" id="rule-count">0</span></h2>
+        <input type="search" id="filter" aria-label="Filter rules" placeholder="Filter rules" hidden>
+      </div>
+      <div id="rules"></div>
+      <p id="no-match" hidden>No matching rules. Try a name or symbol.</p>
+      <div id="watch-empty" class="empty">
+        <svg viewBox="0 0 166 54" aria-hidden="true"><path class="guide" d="M1 26h164"/><path d="m1 45 17-8 13 5 18-18 14 9 14-1 14 10 16-15 9 3 21-22 10 9 18-12"/><circle cx="120" cy="26" r="3"/></svg>
+        <h3>No rules yet</h3>
+        <p>Save a rule to track its price and see how close it is to firing.</p>
+        <button data-example="level">Try a price crossing</button>
+      </div>
+    </section>
+    <section id="fired" aria-labelledby="fired-heading">
+      <div class="heading">
+        <h2 id="fired-heading">Fired <span class="count" id="alert-count">0</span></h2>
+        <button id="notify" aria-pressed="false" title="Browser notifications and sound">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14h14l-2-3V8a5 5 0 0 0-10 0v3zM8 17q2 2 4 0"/></svg>
+          <span>Notify me</span>
+        </button>
+      </div>
+      <p id="notice" role="status"></p>
+      <div id="alerts"></div>
+      <div id="fired-empty" class="empty">
+        <svg viewBox="0 0 166 54" aria-hidden="true"><path class="guide" d="M1 27h164"/><path d="M15 27h34l10-9 9 15 12-29 12 46 10-32 7 9h42"/></svg>
+        <h3>No alerts yet</h3>
+        <p>When a rule fires, its time and values will appear here.</p>
+        <button data-example="rsi">Try an RSI alert</button>
+      </div>
+    </section>
+  </main>
+  <div id="messages" aria-live="polite"></div>
+</body>
+</html>
